@@ -7,6 +7,7 @@ from pathlib import Path
 import matplotlib
 
 matplotlib.use("svg")
+import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
 from matplotlib.colors import LinearSegmentedColormap
 
@@ -153,6 +154,8 @@ def porkchop():
                 textcoords="offset points", bbox={"facecolor": "white", "edgecolor": "none", "pad": 2})
     fig.colorbar(filled, label="total excess speed (km/s)")
     ax.set(title="Earth to Mars: when to leave and how long to fly", xlabel="departure", ylabel="flight time (days)")
+    ax.xaxis.set_major_locator(mdates.MonthLocator(bymonth=(1, 7)))
+    ax.xaxis.set_major_formatter(mdates.DateFormatter("%b %Y"))
     ax.grid(False)
     save(fig, "porkchop")
 
