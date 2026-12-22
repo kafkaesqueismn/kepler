@@ -5,6 +5,7 @@ const sky = $("sky");
 const ctx = sky.getContext("2d");
 const css = getComputedStyle(document.documentElement);
 const [NIGHT, BONE, DUST, NEWTON, EINSTEIN] = ["--night", "--bone", "--dust", "--newton", "--einstein"].map((n) => css.getPropertyValue(n).trim());
+const SMALL = matchMedia("(max-width: 859px), (max-height: 619px)"); // same as style.css
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 
 const YEARS = 30;
@@ -31,6 +32,7 @@ const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 const lerp = (a, b, f) => a + (b - a) * f;
 
 let view = "solar";
+const failures = { solar: "", chaos: "" }; // what went wrong, for each view
 let playing = !calm.matches;
 
 /* ---------- solar system ---------- */
@@ -45,6 +47,7 @@ const solar = {
   yaw: -0.6, pitch: 0.95, // radians. A pitch of pi/2 looks straight down.
   scale: 1e-6, goal: 1e-6, // pixels per km
   stretch: 1000,
+  chosenStretch: false, // true once the viewer has set it by hand
 };
 
 const ready = () => Math.min(solar.years.newton, solar.years.einstein);
@@ -87,9 +90,9 @@ function project([x, y, z]) {
 }
 
 let width = 0, height = 0;
-const narrow = () => width < 860;
-const centre = () => (narrow() ? [width / 2, height * 0.375] : [width * 0.56, height * 0.41]);
-const reach = () => (narrow() ? Math.min(width * 0.34, height * 0.15) : Math.min(width * 0.235, height * 0.36));
+let narrow = false;
+const centre = () => (narrow ? [width / 2, height / 2] : [width * 0.56, height * 0.41]);
+const reach = () => (narrow ? Math.min(width * 0.36, height * 0.42) : Math.min(width * 0.235, height * 0.36));
 
 function trace(points, colour, widthPx, alphaFrom, alphaTo) {
   ctx.strokeStyle = colour;
@@ -175,6 +178,7 @@ function drawSolar() {
   for (const { i, p, chosen } of labels.sort((a, b) => b.chosen - a.chosen || b.i - a.i)) {
     const x = p[0] + BODIES[i].size + 9, y = p[1] - 9;
     const wide = ctx.measureText(BODIES[i].name).width;
+    if (y < 8 || y > height - 8 || x + wide > width) continue;
     if (written.some((w) => x < w.x + w.wide + 4 && x + wide + 4 > w.x && Math.abs(y - w.y) < 17)) continue;
     written.push({ x, y, wide });
     ctx.fillStyle = chosen ? BONE : DUST;
@@ -183,52 +187,63 @@ function drawSolar() {
   solar.targets = discs.map(({ i, p }) => ({ i, x: p[0], y: p[1] }));
 }
 
-/** Zooms so the chosen orbit fills the plate, and picks a stretch that makes its gap visible. */
+/** Zooms so the chosen orbit fills the plate, and lets fitStretch pick a stretch that makes its gap visible. */
 function choose(body, instant) {
   solar.body = body;
   for (const b of $("bodies").querySelectorAll("button")) b.setAttribute("aria-pressed", b.dataset.body === String(body));
-  const YEAR_TO_KM = 1.496e8;
-  const size = body === MOON ? 4.0e5 : YEAR_TO_KM * BODIES[body].period ** (2 / 3); // Kepler's third law
-  solar.goal = reach() / (size * (1 + (BODIES[body].e || 0.03))); // room for its furthest point
+  solar.goal = reach() / (orbit(body) * (1 + (BODIES[body].e || 0.03))); // room for its furthest point
   if (instant || calm.matches) solar.scale = solar.goal;
-  let gap = 0;
-  for (let y = 0; y <= ready(); y += 0.25) {
-    const e = place("einstein", body, y), n = place("newton", body, y);
-    gap = Math.max(gap, Math.hypot(e[0] - n[0], e[1] - n[1], e[2] - n[2]));
-  }
-  if (gap > 0) setStretch(Math.log10((0.35 * size) / gap));
+  solar.chosenStretch = false;
+  fitStretch();
   drawChart();
 }
 
-function setStretch(log) {
-  // Round to 1, 2 or 5 times a power of ten, so the number on the label is the one used.
-  const l = clamp(log, 0, 6), power = 10 ** Math.floor(l), first = 10 ** (l - Math.floor(l));
-  solar.stretch = Math.min(1e6, power * (first < 1.5 ? 1 : first < 3.5 ? 2 : first < 7.5 ? 5 : 10));
-  $("stretch").value = Math.log10(solar.stretch);
-  $("stretch-out").value = solar.stretch === 1 ? "to scale" : `${solar.stretch.toLocaleString("en-GB")} times larger`;
+/** Radius in km, from Kepler's third law. */
+const orbit = (body) => (body === MOON ? 4.0e5 : 1.496e8 * BODIES[body].period ** (2 / 3));
+
+function fitStretch() {
+  let gap = 0;
+  for (let y = 0; y <= ready(); y += 0.25) {
+    const e = place("einstein", solar.body, y), n = place("newton", solar.body, y);
+    gap = Math.max(gap, Math.hypot(e[0] - n[0], e[1] - n[1], e[2] - n[2]));
+  }
+  if (gap > 0) setStretch(Math.round(3 * Math.log10((0.35 * orbit(solar.body)) / gap)));
 }
 
-const km = (x) => (x < 10 ? `${x.toFixed(1)} km` : `${Math.round(x).toLocaleString("en-GB")} km`);
+/** Steps through 1, 2, 5, 10, 20, 50 and so on, up to a thousand million. */
+function setStretch(step) {
+  const n = clamp(step, 0, 27);
+  solar.stretch = [1, 2, 5][n % 3] * 10 ** Math.floor(n / 3);
+  $("stretch").value = n;
+  $("stretch-out").value = n === 0 ? "to scale" : `${solar.stretch.toLocaleString("en-GB")} times larger`;
+  $("stretch").setAttribute("aria-valuetext", $("stretch-out").value);
+}
+
+const km = (x) => (x < 0.1 ? `${Math.round(x * 1000)} m` : x < 10 ? `${x.toFixed(1)} km` : `${Math.round(x).toLocaleString("en-GB")} km`);
+const dateAt = (years) => new Date(J2000 + years * YEAR_SECONDS * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 
 function readSolar() {
-  const date = new Date(J2000 + solar.time * YEAR_SECONDS * 1000);
-  $("when").textContent = date.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+  $("when").textContent = dateAt(solar.time);
   const year = Math.min(Math.floor(solar.time + 1e-9), ready());
   const name = solar.body === MOON ? "the Moon" : BODIES[solar.body].name;
   if (year < 1) {
-    say(ready() < 1 ? "Working out thirty years of orbits, twice." : `Both start from NASA’s positions for 1 January 2000. Watch ${name}.`, "");
+    say(ready() < 1 ? "Working out thirty years of orbits, twice." : `Both start from NASA’s positions for 1 January 2000. Watch ${name}.`, "Planets are drawn larger than life.");
     return;
   }
   const [n, e] = ["newton", "einstein"].map((m) => km(solar.errors[m][year][solar.body]));
-  say(`By ${2000 + year}, Newton has ${name} <b class="newton">${n}</b> from where NASA puts it. With Einstein’s correction, <b class="einstein">${e}</b>.`,
-    `Compared at the start of each year. ${solar.time > 26.98 ? "NASA’s positions for later dates are predictions. " : ""}Planets are drawn larger than life.`);
+  const about = solar.body === MOON
+    ? "Measured from Earth, where relativity hardly matters. The rest is probably what this model leaves out, such as Earth’s shape and tides."
+    : solar.body > MOON ? "Measured at the shared centre of the planet and its moons." : "";
+  // NASA's file was fetched in December 2026, so comparisons from 2027 on are with its forecast.
+  say(`On ${dateAt(year)}, Newton puts ${name} <b class="newton">${n}</b> from NASA’s position. With Einstein’s correction, <b class="einstein">${e}</b>.`,
+    `${about} Compared every 365.25 days. ${year >= 27 ? "NASA’s position for this date is a forecast. " : ""}Planets are drawn larger than life.`.trim());
 }
 
 /* ---------- three bodies ---------- */
 
 const PRESETS = {
-  burrau: { time: 70, start: 0, doubt: 50, masses: [3, 4, 5], trail: 5 },
-  eight: { time: 63.2591398, start: 0, masses: [1, 1, 1], trail: 4.2 },
+  burrau: { time: 70, masses: [3, 4, 5], trail: 5 },
+  eight: { time: 63.2591398, masses: [1, 1, 1], trail: 4.2 },
 };
 const chaos = {
   preset: "burrau", nudge: 1e-4, time: 0, id: 0, run: null, zoom: 1,
@@ -238,11 +253,15 @@ const chaos = {
 function askChaos() {
   const p = PRESETS[chaos.preset];
   chaos.id++;
+  Object.assign(chaos, { run: null, frame: null }); // never show an old run beside new settings
+  failures.chaos = "";
+  drawChart();
   chaosWorker.postMessage({ type: "chaos", id: chaos.id, preset: chaos.preset, nudge: chaos.nudge, time: p.time, dt: 0.005 });
 }
 
 function receiveChaos(m) {
   if (m.id !== chaos.id) return;
+  // One value per sample, for the chart: the largest distance between a body and its copy.
   const gap = new Float64Array(m.count);
   for (let k = 0; k < m.count; k++) {
     for (let b = 0; b < 3; b++) {
@@ -310,6 +329,7 @@ const SUPER = { "-": "⁻", 0: "⁰", 1: "¹", 2: "²", 3: "³", 4: "⁴", 5: "�
 const power = (n) => `10${String(n).replace(/./g, (c) => SUPER[c])}`;
 /** 0.0412 as "0.041", and anything smaller than a thousandth as a power of ten. */
 const small = (x) => {
+  if (x === 0) return "0";
   if (x >= 0.001) return x >= 10 ? x.toFixed(0) : x.toPrecision(2);
   const [m, e] = x.toExponential(1).split("e");
   return m === "1.0" ? power(+e) : `${m} × ${power(+e)}`;
@@ -318,14 +338,18 @@ const small = (x) => {
 function readChaos() {
   $("when").textContent = `Time ${chaos.time.toFixed(1)}`;
   if (!chaos.run) return say("Working out both copies.", "");
-  const s = clamp(Math.round(chaos.time / chaos.run.dt), 0, chaos.run.count - 1), gap = chaos.run.gap[s];
+  const s = chaos.time / chaos.run.dt, { original, nudged } = chaos.run;
+  const gap = Math.max(...[0, 1, 2].map((b) => {
+    const [p, q] = [chaosPoint(original, b, s), chaosPoint(nudged, b, s)];
+    return Math.hypot(p[0] - q[0], p[1] - q[1]);
+  }));
   const start = small(chaos.run.nudge);
-  const p = PRESETS[chaos.preset];
-  const claim = `The <span class="einstein">violet</span> and <span class="newton">amber</span> copies started <b>${start}</b> apart. Now they are <b>${small(gap || chaos.run.nudge)}</b> apart.`;
-  const note = p.doubt && chaos.time > p.doubt
-    ? "Rounding error has grown as well, so past time 50 neither path can be trusted in detail."
-    : chaos.preset === "eight"
-      ? "This orbit is stable, so a small nudge stays fairly small. Compare it with the other start."
+  const claim = `The <span class="einstein">violet</span> and <span class="newton">amber</span> copies started <b>${start}</b> apart. Now they are <b>${small(gap)}</b> apart.`;
+  // Checked against runs with half the step: from 10⁻⁵ up, the gap agrees closely to time 60 and to about a third at 70.
+  const note = chaos.preset === "eight"
+    ? "This orbit is stable in shape, but the copies slowly fall out of step, so the gap still grows."
+    : chaos.time > 60
+      ? "Past time 60, calculation error shows as well. Trust the rough size of the gap, not the exact paths."
       : "For scale, the bodies start 3, 4 and 5 apart.";
   say(claim, note);
 }
@@ -347,7 +371,7 @@ const SPEEDS = {
 const speeds = { solar: 1, chaos: 1 };
 const length = () => (view === "solar" ? YEARS : PRESETS[chaos.preset].time);
 const current = () => (view === "solar" ? solar : chaos);
-const available = () => (view === "solar" ? Math.max(0, ready()) : chaos.run ? length() : 0);
+const available = () => (view === "solar" ? Math.max(0, ready()) : length());
 
 const chart = { left: 0, right: 0 };
 
@@ -367,16 +391,17 @@ function drawChart() {
       for (let y = 1; y <= solar.years[m]; y++) points.push([y, Math.log10(Math.max(1e-3, solar.errors[m][y][solar.body]))]);
       series.push({ name: m, label: m === "newton" ? "Newton" : "Einstein", points });
     }
-    $("scale-name").textContent = `Distance from NASA’s position for ${solar.body === MOON ? "the Moon" : BODIES[solar.body].name}`;
-  } else if (chaos.run) {
+    $("scale-name").textContent = solar.body === MOON ? "The Moon’s distance from NASA’s position, seen from Earth" : `${BODIES[solar.body].name}’s distance from NASA’s position`;
+  } else $("scale-name").textContent = "Largest distance between a body and its copy";
+  if (view === "chaos" && chaos.run) {
     const { gap, count, dt, nudge } = chaos.run, points = [], bucket = Math.ceil(count / 700);
     for (let k = 0; k < count; k += bucket) {
-      let g = 0;
-      for (let j = k; j < Math.min(count, k + bucket); j++) g = Math.max(g, gap[j]);
-      points.push([k * dt, Math.log10(Math.max(g, nudge * 1e-2, 1e-14))]);
+      let top = k;
+      for (let j = k; j < Math.min(count, k + bucket); j++) if (gap[j] > gap[top]) top = j;
+      const g = gap[top];
+      points.push([top * dt, Math.log10(Math.max(g, nudge * 1e-2, 1e-14))]);
     }
     series.push({ name: "newton", label: "Gap", points });
-    $("scale-name").textContent = "Distance between the two copies";
   }
 
   const all = series.flatMap((s) => s.points.map((p) => p[1]));
@@ -384,22 +409,27 @@ function drawChart() {
   if (hi - lo < 2) hi = lo + 2;
   const X = (t) => left + (t / T) * (right - left), Y = (v) => bottom - ((v - lo) / (hi - lo)) * (bottom - top);
   let out = "";
-  const doubt = view === "chaos" && PRESETS[chaos.preset].doubt;
-  if (doubt) out += `<rect class="doubt" x="${X(doubt)}" y="${top}" width="${X(T) - X(doubt)}" height="${bottom - top}"/>`;
   const every = Math.max(1, Math.ceil((hi - lo) / 4));
   for (let v = lo; v <= hi; v += every) {
     const label = view === "solar" ? (v < 0 ? `${10 ** v} km` : `${(10 ** v).toLocaleString("en-GB")} km`) : v >= -2 ? `${+(10 ** v).toFixed(2)}` : power(v);
     out += `<line class="grid" x1="${left}" x2="${right}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${left - 10}" y="${Y(v) + 4}" text-anchor="end">${label}</text>`;
   }
-  const ticks = view === "solar" ? (narrow() ? [0, 10, 20, 30] : [0, 5, 10, 15, 20, 25, 30]) : Array.from({ length: Math.floor(T / 10) + 1 }, (_, k) => k * 10);
+  const ticks = view === "solar" ? (narrow ? [0, 10, 20, 30] : [0, 5, 10, 15, 20, 25, 30]) : Array.from({ length: Math.floor(T / 10) + 1 }, (_, k) => k * 10);
   for (const t of ticks) out += `<text x="${X(t)}" y="${h - 3}" text-anchor="middle">${view === "solar" ? 2000 + t : t}</text>`;
-  for (const s of series) {
+  // Keep the two names apart when their lines end close together.
+  const ends = series.map((s) => (s.points.length ? Y(s.points[s.points.length - 1][1]) + 5 : 0));
+  const short = 16 - Math.abs(ends[0] - ends[1]);
+  if (short > 0) {
+    const first = ends[0] <= ends[1] ? 0 : 1;
+    ends[first] -= short / 2;
+    ends[1 - first] += short / 2;
+  }
+  for (const [k, s] of series.entries()) {
     if (!s.points.length) continue;
     const last = s.points[s.points.length - 1];
     out += `<path class="${s.name}" d="M${s.points.map((p) => `${X(p[0]).toFixed(1)} ${Y(p[1]).toFixed(1)}`).join("L")}"/>`;
-    out += `<text class="${s.name}" x="${X(last[0]) + 10}" y="${Y(last[1]) + 5}">${s.label}</text>`;
+    out += `<text class="${s.name}" x="${X(last[0]) + 10}" y="${ends[k]}">${s.label}</text>`;
   }
-  if (doubt && X(T) - X(doubt) > 150) out += `<text x="${X(doubt) + 8}" y="${top + 14}">rounding takes over</text>`;
   svg.innerHTML = `${out}<line id="head" class="head" y1="${top - 4}" y2="${bottom + 4}"/>`;
 }
 
@@ -409,7 +439,7 @@ function moveHead() {
   const x = lerp(chart.left, chart.right, t / length());
   head.setAttribute("x1", x);
   head.setAttribute("x2", x);
-  if (document.activeElement !== $("scrub") || playing) $("scrub").value = t;
+  $("scrub").value = t;
   $("scrub").setAttribute("aria-valuetext", $("when").textContent);
 }
 
@@ -431,8 +461,9 @@ function show(next) {
 
 function resize() {
   const ratio = Math.min(devicePixelRatio || 1, 2), old = reach();
-  width = innerWidth;
-  height = innerHeight;
+  narrow = SMALL.matches;
+  width = sky.clientWidth;
+  height = sky.clientHeight;
   sky.width = Math.round(width * ratio);
   sky.height = Math.round(height * ratio);
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
@@ -444,7 +475,7 @@ let last = performance.now();
 function frame(now) {
   const seconds = Math.min(0.1, (now - last) / 1000), it = current();
   last = now;
-  if (playing && available() > 0) {
+  if (playing && (view === "solar" ? ready() > 0 : chaos.run)) {
     it.time = Math.min(available(), it.time + seconds * SPEEDS[view][speeds[view]][1]);
     if (it.time >= length()) setPlaying(false);
   }
@@ -457,6 +488,8 @@ function frame(now) {
     drawChaos(seconds);
     readChaos();
   }
+  $("problem").textContent = failures[view];
+  $("problem").hidden = !failures[view];
   moveHead();
   requestAnimationFrame(frame);
 }
@@ -474,15 +507,18 @@ for (const b of document.querySelectorAll("nav button")) b.addEventListener("cli
 for (const b of $("presets").querySelectorAll("button")) b.addEventListener("click", () => {
   chaos.preset = b.dataset.preset;
   for (const o of $("presets").querySelectorAll("button")) o.setAttribute("aria-pressed", o === b);
-  Object.assign(chaos, { run: null, time: 0, zoom: 1 });
+  Object.assign(chaos, { time: 0, zoom: 1 });
   askChaos();
   setPlaying(!calm.matches);
-  drawChart();
 });
-$("stretch").addEventListener("input", (e) => setStretch(+e.target.value));
+$("stretch").addEventListener("input", (e) => {
+  solar.chosenStretch = true;
+  setStretch(+e.target.value);
+});
 $("nudge").addEventListener("input", (e) => {
   chaos.nudge = 10 ** +e.target.value;
   $("nudge-out").value = small(chaos.nudge);
+  e.target.setAttribute("aria-valuetext", $("nudge-out").value);
   askChaos();
 });
 $("speed").addEventListener("change", (e) => (speeds[view] = +e.target.value));
@@ -507,7 +543,7 @@ $("flat").addEventListener("click", () => {
 const pointers = new Map();
 let travelled = 0;
 const zoom = (factor) => {
-  if (view === "solar") solar.goal = clamp(solar.goal * factor, 3e-8, 5e-3);
+  if (view === "solar") solar.goal = clamp(solar.goal * factor, (0.5 * reach()) / orbit(9), 5e-3);
   else chaos.zoom = clamp(chaos.zoom * factor, 0.2, 30);
 };
 const turn = (dx, dy) => {
@@ -535,7 +571,7 @@ sky.addEventListener("pointermove", (e) => {
 });
 sky.addEventListener("pointerup", (e) => {
   if (travelled <= 4 && view === "solar" && solar.targets) {
-    const near = solar.targets.filter((t) => t.i > 0).map((t) => ({ ...t, d: Math.hypot(t.x - e.clientX, t.y - e.clientY) })).sort((a, b) => a.d - b.d)[0];
+    const near = solar.targets.filter((t) => t.i > 0).map((t) => ({ ...t, d: Math.hypot(t.x - e.offsetX, t.y - e.offsetY) })).sort((a, b) => a.d - b.d)[0];
     if (near && near.d < 24) choose(near.i);
   }
 });
@@ -554,16 +590,14 @@ addEventListener("resize", resize);
 
 /* ---------- engine ---------- */
 
-function problem(text) {
-  $("problem").hidden = false;
-  $("problem").textContent = text;
-}
-
-function engine() {
+function engine(owner) {
   const worker = new Worker(new URL("worker.js", import.meta.url), { type: "module" });
-  worker.addEventListener("error", () => problem("The engine did not start. Run web/build.sh, then open the page through web/serve.sh."));
+  worker.addEventListener("error", () => (failures[owner] = "The engine did not start. Run web/build.sh, then open the page through web/serve.sh."));
   worker.addEventListener("message", ({ data: m }) => {
-    if (m.type === "error") problem(`The calculation stopped: ${m.message}`);
+    if (m.type === "error" && (owner === "solar" || m.id === chaos.id)) {
+      failures[owner] = `The calculation stopped: ${m.message}`;
+      if (view === owner) setPlaying(false);
+    }
     if (m.type === "chaos") receiveChaos(m);
     if (m.type === "solar") {
       solar.data[m.model].set(m.states, m.year === 0 ? 0 : ((m.year - 1) * PER_YEAR + 1) * 60);
@@ -571,16 +605,16 @@ function engine() {
       solar.years[m.model] = m.year;
       if (view === "solar") drawChart();
     }
-    if (m.type === "solar-done") choose(solar.body); // the full gap is known now, so fit it
+    if (m.type === "solar-done") { if (!solar.chosenStretch) fitStretch(); } // the full gap is known now
   });
   return worker;
 }
 
 resize();
-const solarWorker = engine(), chaosWorker = engine(); // two, so neither view waits for the other
+const solarWorker = engine("solar"), chaosWorker = engine("chaos"); // two, so neither view waits for the other
 solarWorker.postMessage({ type: "solar" });
 $("nudge-out").value = small(chaos.nudge);
-setStretch(3);
+setStretch(9);
 setPlaying(playing);
 show("solar");
 choose(1, true);

@@ -117,6 +117,7 @@ function checkSolar(message, year, model) {
   if (year === 30) {
     near(errors[1], model === 'newton' ? 5318.7 : 1.28, 0.05);
     near(errors[3], model === 'newton' ? 1826.8 : 4.07, 0.05);
+    near(errors[4], model === 'newton' ? 479.6 : 477.2, 0.5); // relative to Earth
     console.log(`${model}: Mercury ${errors[1].toFixed(3)} km, Earth ${errors[3].toFixed(3)} km`);
   }
 }

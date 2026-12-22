@@ -47,7 +47,8 @@ fn advance(s: &mut System, gravity: impl Gravity, out: &mut Vec<f64>) {
 }
 
 /// Model 0 = Newton, 1 = Einstein. Year 0 resets that model. Samples are
-/// followed by one distance error per body, all in solar::BODIES order.
+/// followed by one distance error per body, all in solar::BODIES order. The
+/// Moon's error is relative to Earth, the rest are relative to the Sun.
 #[unsafe(no_mangle)]
 pub extern "C" fn solar_year(model: usize, year: usize) -> i32 {
     ORBITS.with_borrow_mut(|orbits| {
@@ -74,7 +75,11 @@ pub extern "C" fn solar_year(model: usize, year: usize) -> i32 {
             } else {
                 advance(&mut orbit.system, Relativistic, out);
             }
-            out.extend(solar::errors(&orbit.system, &jpl));
+            let mut errors = solar::errors(&orbit.system, &jpl);
+            // The page draws the Moon around Earth, so compare that, not its place around the Sun.
+            let moon = |s: &System| s.pos[4] - s.pos[3];
+            errors[4] = (moon(&orbit.system) - moon(&jpl)).norm();
+            out.extend(errors);
             SAMPLES as i32
         })
     })

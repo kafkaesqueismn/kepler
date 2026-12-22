@@ -74,7 +74,6 @@ select { background: var(--night); border: 0; border-bottom: 1px solid var(--lin
 #chart { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible }
 #chart text { fill: var(--dust); font-size: 14px }
 #chart .grid { stroke: var(--line); stroke-width: 1 }
-#chart .future { opacity: .32 }
 #chart path { fill: none; stroke-width: 1.8; stroke-linejoin: round }
 #chart .newton { stroke: var(--newton) }
 #chart .einstein { stroke: var(--einstein) }
@@ -82,7 +81,6 @@ select { background: var(--night); border: 0; border-bottom: 1px solid var(--lin
 #chart text.newton, #chart text.einstein { stroke: none; font-size: 15px }
 #chart text.newton { fill: var(--newton) }
 #chart text.einstein { fill: var(--einstein) }
-#chart .doubt { fill: #211a3c }
 
 input[type=range] { -webkit-appearance: none; appearance: none; background: none; width: 100%; height: 26px; margin: 0; cursor: pointer }
 input[type=range]::-webkit-slider-runnable-track { height: 1px; background: var(--dust) }
@@ -96,20 +94,25 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border-radius: 
 #scrub::-webkit-slider-thumb { width: 1px; height: 100%; margin: 0; border-radius: 0; background: none }
 #scrub::-moz-range-thumb { width: 1px; height: 100%; border-radius: 0; background: none }
 
-#problem { position: fixed; inset: auto 0 40%; margin: auto; width: min(90%, 30em); padding: 18px 22px; background: #2b1d14; color: #ffe2bd; z-index: 2 }
+.problem { position: fixed; inset: auto 0 40%; margin: auto; width: min(90%, 30em); padding: 18px 22px; background: #2b1d14; color: #ffe2bd; z-index: 2 }
 
 @media (max-width: 1240px) and (max-height: 720px) { .law { display: none } }
-@media (max-width: 859px) {
-  main { grid-template: auto 1fr auto / 1fr }
-  .controls { grid-area: 3 / 1; max-width: none; justify-self: stretch; background: linear-gradient(transparent, var(--night) 24px); padding-top: 20px }
-  .controls label { margin-top: 8px }
-  .law { display: none }
-  #when { font-size: 34px }
-  #claim { font-size: 20px; margin-top: 8px }
-  #note { display: none }
-  #bodies button { padding: 6px 0 }
+/* Small screens scroll: words, sky, timeline, then controls. The query matches SMALL in app.js. */
+@media (max-width: 859px), (max-height: 619px) {
+  html, body { height: auto }
+  body { display: flex; flex-direction: column; overflow: auto }
+  main { display: contents }
   header { gap: 22px }
   nav { gap: 18px }
-  #scale-name { display: none }
-  #flat { margin-top: 4px }
+  .reading { padding: 14px var(--gutter) 0; order: 1; pointer-events: auto }
+  #sky { position: relative; flex: none; height: max(260px, 40vh); order: 2 }
+  .timeline { order: 3 }
+  .controls { order: 4; max-width: none; padding: 8px var(--gutter) 24px; pointer-events: auto }
+  .controls label { margin-top: 10px }
+  .law { display: none }
+  #when { font-size: 34px }
+  #claim { font-size: 20px; margin-top: 8px; max-width: 34em }
+  #note { max-width: 44em; margin-top: 6px }
+  #bodies button { padding: 6px 0 }
+  .transport { flex-wrap: wrap }
 }

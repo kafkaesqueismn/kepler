@@ -30,7 +30,7 @@
   <section class="controls" data-for="solar">
     <fieldset id="bodies"><legend>Compare</legend></fieldset>
     <label for="stretch">Gap drawn <output id="stretch-out"></output></label>
-    <input id="stretch" type="range" min="0" max="6" step="0.1" value="3">
+    <input id="stretch" type="range" min="0" max="27" step="1" value="9">
     <button id="flat" type="button" aria-pressed="false">View from above</button>
   </section>
 
@@ -41,7 +41,7 @@
       <button type="button" data-preset="eight" aria-pressed="false">A figure of eight</button>
     </fieldset>
     <label for="nudge">Move one body by <output id="nudge-out"></output></label>
-    <input id="nudge" type="range" min="-12" max="-1" step="1" value="-4">
+    <input id="nudge" type="range" min="-5" max="-1" step="1" value="-4">
   </section>
 
   <figure class="law" data-for="solar">
@@ -76,8 +76,8 @@
     <input id="scrub" type="range" min="0" max="1" step="any" value="0" aria-label="Time">
   </div>
 </section>
-<p id="problem" role="alert" hidden></p>
-<noscript><p id="problem">Kepler calculates the orbits in your browser, so it needs JavaScript turned on.</p></noscript>
+<p id="problem" class="problem" role="alert" hidden></p>
+<noscript><p class="problem">Kepler calculates the orbits in your browser, so it needs JavaScript turned on.</p></noscript>
 <script type="module" src="app.js"></script>
 </body>
 </html>

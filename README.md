@@ -46,7 +46,8 @@ the engine. There are no JavaScript dependencies.
 
 ## Limits
 
-- Planets are points. Earth's shape, tides and asteroids are missing, and the Moon ends 474 km out.
+- Planets are points. Earth's shape, tides and asteroids are missing, and the Moon ends 474 km out. Seen from Earth it is 477 km out, or 480 km without relativity:
+  the correction fixes the path Earth and Moon share around the Sun, not the Moon's orbit around Earth.
 - JPL's ephemeris is itself a fitted model, and a prediction for future dates.
 - Burrau's three-body problem is chaotic: positions are good to about t = 50, not t = 70.
 - The cluster benchmark compares one thread of direct summation with a tree on all threads.

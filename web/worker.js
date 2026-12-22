@@ -61,6 +61,6 @@ self.onmessage = async ({ data }) => {
     if (request === 'solar') solar(wasm);
     else chaos(wasm, data);
   } catch (error) {
-    self.postMessage({ type: 'error', request, message: error.message });
+    self.postMessage({ type: 'error', request, id: data?.id, message: error.message });
   }
 };
