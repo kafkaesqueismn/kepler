@@ -1,1 +1,205 @@
-//! Three-body chaos.
+//! Three-body chaos: how fast do two almost identical systems separate?
+//!
+//! Rather than run two copies and subtract, this evolves the *derivative* of the flow. A small
+//! displacement (dr, dv) obeys the linearised (variational) equations
+//!
+//!   d(dr_i)/dt = dv_i
+//!   d(dv_i)/dt = sum_j mu_j * [ s / r^3 - 3 (d . s) d / r^5 ],   d = r_j - r_i,  s = dr_j - dr_i
+//!
+//! and its long-run exponential growth rate is the largest Lyapunov exponent.
+
+use crate::{System, Vec3};
+
+/// A displacement of the whole state.
+#[derive(Clone, Debug)]
+pub struct Tangent {
+    pub pos: Vec<Vec3>,
+    pub vel: Vec<Vec3>,
+}
+
+impl Tangent {
+    pub fn norm(&self) -> f64 {
+        self.pos.iter().chain(&self.vel).map(|v| v.norm_sq()).sum::<f64>().sqrt()
+    }
+
+    pub fn scale(&mut self, k: f64) {
+        self.pos.iter_mut().chain(&mut self.vel).for_each(|v| *v = *v * k);
+    }
+}
+
+/// One Verlet step of the system and, exactly, of its derivative: every line for the system is
+/// followed by that line differentiated. The tangent step is therefore a symplectic matrix.
+pub fn step_with_tangent(s: &mut System, t: &mut Tangent, dt: f64) {
+    kick(s, t, 0.5 * dt);
+    for i in 0..s.len() {
+        s.pos[i] += s.vel[i] * dt;
+        t.pos[i] += t.vel[i] * dt;
+    }
+    kick(s, t, 0.5 * dt);
+}
+
+fn kick(s: &mut System, t: &mut Tangent, dt: f64) {
+    for i in 0..s.len() {
+        for j in i + 1..s.len() {
+            let d = s.pos[j] - s.pos[i];
+            let sep = t.pos[j] - t.pos[i];
+            let r_sq = d.norm_sq();
+            let inv_r3 = 1.0 / (r_sq * r_sq.sqrt());
+            let pull = d * inv_r3;
+            let tide = (sep - d * (3.0 * d.dot(sep) / r_sq)) * inv_r3;
+            s.vel[i] += pull * (s.mu[j] * dt);
+            s.vel[j] -= pull * (s.mu[i] * dt);
+            t.vel[i] += tide * (s.mu[j] * dt);
+            t.vel[j] -= tide * (s.mu[i] * dt);
+        }
+    }
+}
+
+/// Estimates the largest Lyapunov exponent from growth between `settle` and `time`.
+/// The settling part lets the displacement turn towards the fastest-growing direction.
+pub fn lyapunov(start: &System, settle: f64, time: f64, dt: f64) -> f64 {
+    let mut s = start.clone();
+    let n = s.len();
+    // Unequal components, so the start is not trapped in a symmetric, non-growing direction.
+    let seed = |i: usize, k: f64| Vec3::new(k + i as f64, 1.0 - k * i as f64, 0.0);
+    let mut t = Tangent {
+        pos: (0..n).map(|i| seed(i, 0.3)).collect(),
+        vel: (0..n).map(|i| seed(i, 0.7)).collect(),
+    };
+    let steps = (time / dt).round() as usize;
+    let settle_steps = (settle / dt).round() as usize;
+    let mut log_growth = 0.0;
+    for step in 0..steps {
+        step_with_tangent(&mut s, &mut t, dt);
+        // Rescaling keeps the numbers finite. The equations are linear, so nothing is lost.
+        let size = t.norm();
+        t.scale(1.0 / size);
+        if step >= settle_steps {
+            log_growth += size.ln();
+        }
+    }
+    log_growth / ((steps - settle_steps) as f64 * dt)
+}
+
+/// The figure-eight orbit of three equal masses (Moore 1993, Chenciner and Montgomery 2000).
+pub fn figure_eight() -> System {
+    let r = Vec3::new(0.970_004_36, -0.243_087_53, 0.0);
+    let v = Vec3::new(-0.932_407_37, -0.864_731_46, 0.0);
+    let mut s = System::default();
+    s.push(1.0, r, v * -0.5);
+    s.push(1.0, -r, v * -0.5);
+    s.push(1.0, Vec3::ZERO, v);
+    s
+}
+
+pub const FIGURE_EIGHT_PERIOD: f64 = 6.325_913_98;
+
+/// Burrau's problem: masses 3, 4, 5 released from rest at the corners of a 3-4-5 triangle.
+pub fn pythagorean() -> System {
+    let mut s = System::default();
+    s.push(3.0, Vec3::new(1.0, 3.0, 0.0), Vec3::ZERO);
+    s.push(4.0, Vec3::new(-2.0, -1.0, 0.0), Vec3::ZERO);
+    s.push(5.0, Vec3::new(1.0, -1.0, 0.0), Vec3::ZERO);
+    s
+}
+
+/// Two bodies circling each other (separation 1, angular speed 1, the lighter holding `ratio`
+/// of the mass) with a massless third body at the L4 point, 60 degrees ahead of the lighter one.
+pub fn lagrange_l4(ratio: f64) -> System {
+    let mut s = System::default();
+    let mut orbiting = |mu: f64, x: f64, y: f64| {
+        s.push(mu, Vec3::new(x, y, 0.0), Vec3::new(-y, x, 0.0));
+    };
+    orbiting(1.0 - ratio, -ratio, 0.0);
+    orbiting(ratio, 1.0 - ratio, 0.0);
+    orbiting(0.0, 0.5 - ratio, 0.75f64.sqrt());
+    s
+}
+
+/// Exact growth rate at L4: the largest real part among the roots of the characteristic equation
+/// lambda^4 + lambda^2 + (27/4) ratio (1 - ratio) = 0. It is zero below Routh's critical ratio,
+/// (1 - sqrt(23/27)) / 2 = 0.0385.
+pub fn l4_growth_rate(ratio: f64) -> f64 {
+    let q = 6.75 * ratio * (1.0 - ratio);
+    if 1.0 - 4.0 * q >= 0.0 {
+        return 0.0;
+    }
+    // lambda^2 = (-1 + i sqrt(4q - 1)) / 2 has modulus sqrt(q); Re(sqrt(z)) = sqrt((|z| + Re z) / 2).
+    ((q.sqrt() - 0.5) / 2.0).sqrt()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Direct, Method, Stepper};
+
+    #[test]
+    fn tangent_matches_the_difference_of_two_runs() {
+        let start = figure_eight();
+        let h = 1e-6;
+        let mut shifted = start.clone();
+        shifted.pos[0].x += h;
+        let mut s = start.clone();
+        let mut t = Tangent { pos: vec![Vec3::ZERO; 3], vel: vec![Vec3::ZERO; 3] };
+        t.pos[0].x = 1.0;
+        let mut plain = Stepper::new(Method::Verlet, Direct::default());
+        for _ in 0..2_000 {
+            step_with_tangent(&mut s, &mut t, 1e-3);
+            plain.step(&mut shifted, 1e-3);
+        }
+        for i in 0..3 {
+            let finite = (shifted.pos[i] - s.pos[i]) / h;
+            assert!((finite - t.pos[i]).norm() < 1e-4 * t.norm(), "{finite:?} {:?}", t.pos[i]);
+        }
+    }
+
+    #[test]
+    fn tangent_flow_preserves_the_symplectic_form() {
+        // omega(a, b) = sum_i m_i (dr_a . dv_b - dv_a . dr_b) is constant along the flow.
+        let start = pythagorean();
+        let unit = |i: usize, in_pos: bool| {
+            let mut t = Tangent { pos: vec![Vec3::ZERO; 3], vel: vec![Vec3::ZERO; 3] };
+            let slot = if in_pos { &mut t.pos[i] } else { &mut t.vel[i] };
+            *slot = Vec3::new(0.6, 0.8, 0.0);
+            t
+        };
+        let omega = |a: &Tangent, b: &Tangent| -> f64 {
+            (0..3)
+                .map(|i| start.mu[i] * (a.pos[i].dot(b.vel[i]) - a.vel[i].dot(b.pos[i])))
+                .sum()
+        };
+        let (mut a, mut b) = (unit(0, true), unit(0, false));
+        let before = omega(&a, &b);
+        let (mut s1, mut s2) = (start.clone(), start.clone());
+        for _ in 0..1_000 {
+            step_with_tangent(&mut s1, &mut a, 1e-3);
+            step_with_tangent(&mut s2, &mut b, 1e-3);
+        }
+        assert!((omega(&a, &b) - before).abs() < 1e-9 * a.norm() * b.norm());
+    }
+
+    #[test]
+    fn figure_eight_closes_on_itself() {
+        let start = figure_eight();
+        let mut s = start.clone();
+        let mut stepper = Stepper::new(Method::Yoshida4, Direct::default());
+        for _ in 0..10_000 {
+            stepper.step(&mut s, FIGURE_EIGHT_PERIOD / 10_000.0);
+        }
+        assert!((0..3).all(|i| (s.pos[i] - start.pos[i]).norm() < 1e-6));
+    }
+
+    #[test]
+    fn measured_growth_at_l4_matches_the_exact_eigenvalue() {
+        // Complex eigenvalues make the growth oscillate, an error of about 1/window, so use a long
+        // window. It must still end before rounding error (1e-16 e^(rate t)) leaves L4.
+        for (ratio, time) in [(0.1, 70.0), (0.3, 40.0)] {
+            let measured = lyapunov(&lagrange_l4(ratio), 15.0, time, 1e-3);
+            let exact = l4_growth_rate(ratio);
+            assert!((measured - exact).abs() < 0.02 * exact, "{ratio}: {measured} vs {exact}");
+        }
+        // Below Routh's ratio growth is at most polynomial, so the estimate tends to zero.
+        assert_eq!(l4_growth_rate(0.01), 0.0);
+        assert!(lyapunov(&lagrange_l4(0.01), 100.0, 1_000.0, 5e-3) < 0.01);
+    }
+}

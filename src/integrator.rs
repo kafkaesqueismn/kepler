@@ -50,6 +50,11 @@ pub struct Stepper<G> {
 
 impl<G: Gravity> Stepper<G> {
     pub fn new(method: Method, gravity: G) -> Self {
+        assert!(
+            !G::USES_VELOCITY || matches!(method, Method::Euler | Method::Rk4),
+            "{} needs forces that depend on position only",
+            method.name()
+        );
         Stepper { method, gravity, evaluations: 0, acc: Vec::new(), fresh: false }
     }
 
@@ -85,16 +90,17 @@ impl<G: Gravity> Stepper<G> {
         }
     }
 
-    fn evaluate(&mut self, mu: &[f64], pos: &[Vec3], acc: &mut Vec<Vec3>) {
-        acc.resize(pos.len(), Vec3::ZERO);
-        self.gravity.accelerations(mu, pos, acc);
+    fn evaluate(&mut self, s: &System, acc: &mut Vec<Vec3>) {
+        acc.resize(s.len(), Vec3::ZERO);
+        self.gravity.accelerations(&s.mu, &s.pos, acc);
+        self.gravity.velocity_terms(&s.mu, &s.pos, &s.vel, acc);
         self.evaluations += 1;
     }
 
     fn refresh(&mut self, s: &System) {
         if !self.fresh || self.acc.len() != s.len() {
             let mut acc = std::mem::take(&mut self.acc);
-            self.evaluate(&s.mu, &s.pos, &mut acc);
+            self.evaluate(s, &mut acc);
             self.acc = acc;
             self.fresh = true;
         }
@@ -121,7 +127,7 @@ impl<G: Gravity> Stepper<G> {
         let mut acc = std::mem::take(&mut self.acc);
         // Each stage samples the slope at an offset from the start; weights are 1, 2, 2, 1 over 6.
         for (weight, next) in [(1.0, 0.5), (2.0, 0.5), (2.0, 1.0), (1.0, 0.0)] {
-            self.evaluate(&s.mu, &s.pos, &mut acc);
+            self.evaluate(s, &mut acc);
             for i in 0..s.len() {
                 let (slope_r, slope_v) = (s.vel[i], acc[i]);
                 sum_v[i] += slope_r * weight;
