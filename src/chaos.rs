@@ -288,7 +288,7 @@ mod tests {
             assert!((measured - exact).abs() < 0.02 * exact, "{ratio}: {measured} vs {exact}");
         }
         // With no settling time, the arbitrary size of the starting displacement must not leak in.
-        assert!((lyapunov(&lagrange_l4(0.3), 0.0, 40.0, 1e-3) - l4_growth_rate(0.3)).abs() < 0.05);
+        assert!((lyapunov(&lagrange_l4(0.3), 0.0, 40.0, 1e-3) - l4_growth_rate(0.3)).abs() < 0.01);
         // Below Routh's ratio growth is at most polynomial, so the estimate tends to zero.
         assert_eq!(l4_growth_rate(0.01), 0.0);
         assert!(lyapunov(&lagrange_l4(0.01), 100.0, 1_000.0, 5e-3) < 0.01);

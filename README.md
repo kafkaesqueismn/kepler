@@ -19,7 +19,7 @@ Mercury's perihelion turns by 42.98 arcseconds a century in the simulation. Theo
 
     cargo run --release -- all
 
-or one of `integrators`, `solar`, `mercury`, `chaos`, `cluster`, `mars`. Each prints a summary and writes CSV to `out/`.
+or one of `integrators`, `solar`, `mercury`, `chaos`, `cluster`, `mars`. Each prints a summary, and all but `mercury` write CSV to `out/`.
 `python3 tools/figures.py` then redraws the figures (needs matplotlib).
 
 | module | what it does | how it is checked |

@@ -19,7 +19,7 @@ for pair in sun:10 mercury:199 venus:299 earth:399 moon:301 mars:4 jupiter:5 sat
 done
 # Every body needs 31 yearly rows of seven numbers.
 awk -F, 'NR > 1 { ok = NF == 8 && $2 + 0 == 2451545 + 365.25 * n[$1]++
-    for (i = 2; i <= 8; i++) ok = ok && $i ~ /^-?[0-9.]+(E[-+][0-9]+)?$/
+    for (i = 2; i <= 8; i++) ok = ok && $i ~ /^-?[0-9]+([.][0-9]+)?(E[-+][0-9]+)?$/
     if (!ok) { print "bad row: " $0; bad = 1 } }
   END { for (b in n) { bodies++; if (n[b] != 31) bad = 1 } exit bad || bodies != 10 }' "$tmp" >&2 ||
   { echo "Horizons data is incomplete, keeping the old file" >&2; exit 1; }

@@ -23,7 +23,7 @@ const HELP: &str = "kepler: orbital mechanics from first principles
   kepler mars          search Earth-Mars transfers from 2026 to 2029
   kepler all           everything above
 
-Each command prints a summary and writes its data to out/*.csv.";
+Each command prints a summary. All but mercury also write their data to out/*.csv.";
 
 fn main() -> Result {
     let command = std::env::args().nth(1).unwrap_or_default();
