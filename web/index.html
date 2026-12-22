@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kepler</title>
+<meta name="description" content="Two versions of the same sky, and how far apart they drift. A gravity simulator running in your browser.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='14' fill='%23100d1f'/><ellipse cx='16' cy='16' rx='11' ry='5' fill='none' stroke='%23c3abff' stroke-width='1.6' transform='rotate(-24 16 16)'/><circle cx='12' cy='17.500' r='2.600' fill='%23f1ebff'/></svg>">
+<link rel="preload" href="fonts/cormorant.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-view="solar">
+<canvas id="sky" tabindex="0" role="img" aria-label="The planets moving around the Sun"></canvas>
+
+<header>
+  <h1>Kepler</h1>
+  <nav aria-label="Views">
+    <button data-view="solar" aria-pressed="true">Solar system</button>
+    <button data-view="chaos" aria-pressed="false">Three bodies</button>
+  </nav>
+</header>
+
+<main>
+  <section class="reading" aria-live="off">
+    <p id="when"></p>
+    <p id="claim"></p>
+    <p id="note"></p>
+  </section>
+
+  <section class="controls" data-for="solar">
+    <fieldset id="bodies"><legend>Compare</legend></fieldset>
+    <label for="stretch">Gap drawn <output id="stretch-out"></output></label>
+    <input id="stretch" type="range" min="0" max="6" step="0.1" value="3">
+    <button id="flat" type="button" aria-pressed="false">View from above</button>
+  </section>
+
+  <section class="controls" data-for="chaos">
+    <fieldset id="presets">
+      <legend>Start from</legend>
+      <button type="button" data-preset="burrau" aria-pressed="true">Rest, masses 3, 4 and 5</button>
+      <button type="button" data-preset="eight" aria-pressed="false">A figure of eight</button>
+    </fieldset>
+    <label for="nudge">Move one body by <output id="nudge-out"></output></label>
+    <input id="nudge" type="range" min="-12" max="-1" step="1" value="-4">
+  </section>
+
+  <figure class="law" data-for="solar">
+    <math display="block" aria-label="acceleration equals Newton's inverse square law plus Einstein's correction">
+      <mrow class="newton"><mo>−</mo><mfrac><mi>μ</mi><msup><mi>r</mi><mn>3</mn></msup></mfrac><mi mathvariant="bold">r</mi></mrow>
+      <mo>+</mo>
+      <mrow class="einstein"><mfrac><mi>μ</mi><mrow><msup><mi>c</mi><mn>2</mn></msup><msup><mi>r</mi><mn>3</mn></msup></mrow></mfrac>
+        <mo>[</mo><mo>(</mo><mfrac><mrow><mn>4</mn><mi>μ</mi></mrow><mi>r</mi></mfrac><mo>−</mo><msup><mi>v</mi><mn>2</mn></msup><mo>)</mo><mi mathvariant="bold">r</mi>
+        <mo>+</mo><mn>4</mn><mo>(</mo><mi mathvariant="bold">r</mi><mo>·</mo><mi mathvariant="bold">v</mi><mo>)</mo><mi mathvariant="bold">v</mi><mo>]</mo></mrow>
+    </math>
+    <figcaption><span class="newton">Newton’s gravity</span>, plus the small term <span class="einstein">Einstein</span> adds near the Sun.</figcaption>
+  </figure>
+  <figure class="law" data-for="chaos">
+    <math display="block" aria-label="acceleration of body i is the sum over the other bodies j of mu j times the separation over distance cubed">
+      <mrow><msub><mover><mi mathvariant="bold">r</mi><mo>¨</mo></mover><mi>i</mi></msub><mo>=</mo>
+      <munder><mo>∑</mo><mrow><mi>j</mi><mo>≠</mo><mi>i</mi></mrow></munder><msub><mi>μ</mi><mi>j</mi></msub>
+      <mfrac><mrow><msub><mi mathvariant="bold">r</mi><mi>j</mi></msub><mo>−</mo><msub><mi mathvariant="bold">r</mi><mi>i</mi></msub></mrow><msup><mrow><mo>|</mo><msub><mi mathvariant="bold">r</mi><mi>j</mi></msub><mo>−</mo><msub><mi mathvariant="bold">r</mi><mi>i</mi></msub><mo>|</mo></mrow><mn>3</mn></msup></mfrac></mrow>
+    </math>
+    <figcaption>One law for both copies. Only the starting point differs.</figcaption>
+  </figure>
+</main>
+
+<section class="timeline" aria-label="Timeline">
+  <div class="transport">
+    <button id="play" type="button">Play</button>
+    <label for="speed">Speed</label>
+    <select id="speed"></select>
+    <p id="scale-name"></p>
+  </div>
+  <div class="chart">
+    <svg id="chart" aria-hidden="true"></svg>
+    <input id="scrub" type="range" min="0" max="1" step="any" value="0" aria-label="Time">
+  </div>
+</section>
+<p id="problem" role="alert" hidden></p>
+<noscript><p id="problem">Kepler calculates the orbits in your browser, so it needs JavaScript turned on.</p></noscript>
+<script type="module" src="app.js"></script>
+</body>
+</html>

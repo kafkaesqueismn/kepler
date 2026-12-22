@@ -34,6 +34,16 @@ or one of `integrators`, `solar`, `mercury`, `chaos`, `cluster`, `mars`. Each pr
 ![Energy error of five integrators](docs/figures/kepler-energy.svg)
 ![Earth to Mars transfers](docs/figures/kepler-porkchop.svg)
 
+## In the browser
+
+    rustup target add wasm32-unknown-unknown   # once
+    web/build.sh && web/serve.sh               # http://127.0.0.1:8741
+
+The same Rust code, compiled to WebAssembly, runs 30 years under Newton and under Einstein in a few seconds and draws both.
+A second view starts two copies of a three-body system slightly apart and shows how far they drift. The gap between orbits
+is magnified, by the amount the page states, because at true scale it is far too small to see. `node web/test.mjs` checks
+the engine. There are no JavaScript dependencies.
+
 ## Limits
 
 - Planets are points. Earth's shape, tides and asteroids are missing, and the Moon ends 474 km out.

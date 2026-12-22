@@ -1,0 +1,115 @@
+@font-face { font-family: Cormorant; src: url(fonts/cormorant.woff2) format("woff2"); font-weight: 300 700; font-display: swap }
+@font-face { font-family: Garamond; src: url(fonts/garamond.woff2) format("woff2"); font-weight: 400 800; font-display: swap }
+@font-face { font-family: Garamond; src: url(fonts/garamond-italic.woff2) format("woff2"); font-weight: 400 800; font-style: italic; font-display: swap }
+
+:root {
+  color-scheme: dark;
+  --night: #0c0a18;
+  --bone: #f1ebff;
+  --dust: #aaa1c8;
+  --line: #37305a;
+  --newton: #ffc27a;   /* the older theory, and the nudged copy */
+  --einstein: #bfa5ff; /* the better theory, and the original */
+  --gutter: clamp(18px, 2.6vw, 44px);
+}
+
+* { box-sizing: border-box }
+html, body { height: 100% }
+body {
+  margin: 0; background: var(--night); color: var(--bone); overflow: hidden;
+  font: clamp(18px, 1.02vw, 22px)/1.4 Garamond, Georgia, serif; font-variant-numeric: lining-nums tabular-nums;
+  display: grid; grid-template-rows: auto 1fr auto;
+}
+/* Keeps words readable where an orbit passes behind them. */
+.reading, .law figcaption, .controls { text-shadow: 0 0 5px var(--night), 0 0 5px var(--night), 0 0 9px var(--night), 0 0 9px var(--night) }
+p, h1, figure, fieldset { margin: 0; padding: 0; border: 0 }
+.newton { color: var(--newton) }
+.einstein { color: var(--einstein) }
+[hidden], body[data-view=solar] [data-for=chaos], body[data-view=chaos] [data-for=solar] { display: none !important }
+
+#sky { position: fixed; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; outline: none }
+#sky:active { cursor: grabbing }
+#sky:focus-visible { box-shadow: inset 0 0 0 2px var(--einstein) }
+
+header, main, .timeline { position: relative; pointer-events: none }
+header > *, .controls, .timeline { pointer-events: auto }
+
+header { display: flex; align-items: baseline; gap: 40px; padding: 18px var(--gutter) 0 }
+h1 { font: 500 30px/1 Cormorant, serif }
+nav { display: flex; gap: 26px }
+
+button, select, input { font: inherit; color: inherit }
+button { background: none; border: 0; padding: 4px 0; cursor: pointer; color: var(--dust); text-align: left }
+button:hover { color: var(--bone) }
+button[aria-pressed=true] { color: var(--bone); text-decoration: underline 1px var(--einstein); text-underline-offset: 6px }
+:is(button, select, input):focus-visible { outline: 2px solid var(--einstein); outline-offset: 4px; border-radius: 2px }
+
+main { min-height: 0; padding: clamp(14px, 3.4vh, 38px) var(--gutter) 12px; display: grid; grid-template: auto 1fr / minmax(0, 23em) 1fr minmax(0, 14em); column-gap: 24px }
+.reading { grid-area: 1 / 1 }
+#when { font: 400 clamp(38px, 4.4vw, 66px)/1 Cormorant, serif; letter-spacing: -.015em; white-space: nowrap; font-variant-numeric: lining-nums }
+#claim { font: 500 clamp(21px, 1.75vw, 27px)/1.25 Cormorant, serif; margin-top: 18px; max-width: 17em; font-variant-numeric: lining-nums }
+#claim b { font-weight: 600; white-space: nowrap }
+#note { color: var(--dust); margin-top: 10px; font-size: 16px; max-width: 24em }
+
+.controls { grid-area: 1 / 3 / 3 / 4; justify-self: end; align-self: start; width: 100%; max-width: 13em; display: flex; flex-direction: column; align-items: stretch }
+.controls button { display: block }
+legend, .controls label { color: var(--dust); font-style: italic; padding: 0; margin-bottom: 4px }
+.controls label { margin: 22px 0 4px }
+output { color: var(--bone); font-style: normal; white-space: nowrap }
+#bodies button { display: inline-block; margin-right: 14px }
+#flat { margin-top: 16px }
+
+.law { grid-area: 2 / 1; align-self: end; font-size: 16px; color: var(--dust); max-width: 24em }
+.law math { font-size: 21px; color: var(--bone); width: max-content; margin: 0 0 8px; text-align: left; math-style: normal }
+.law math .newton { color: var(--newton) }
+.law math .einstein { color: var(--einstein) }
+
+.timeline { padding: 8px var(--gutter) 14px; background: linear-gradient(transparent, var(--night) 28px) }
+.transport { display: flex; align-items: baseline; gap: 12px }
+.transport label { color: var(--dust); font-style: italic; margin-left: 18px }
+#play { min-width: 3.4em; color: var(--bone); font-size: 20px }
+#scale-name { color: var(--dust); margin-left: auto; font-size: 16px; text-align: right }
+select { background: var(--night); border: 0; border-bottom: 1px solid var(--line); padding: 2px 4px }
+.chart { position: relative; height: clamp(104px, 17vh, 168px); margin-top: 4px }
+#chart { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible }
+#chart text { fill: var(--dust); font-size: 14px }
+#chart .grid { stroke: var(--line); stroke-width: 1 }
+#chart .future { opacity: .32 }
+#chart path { fill: none; stroke-width: 1.8; stroke-linejoin: round }
+#chart .newton { stroke: var(--newton) }
+#chart .einstein { stroke: var(--einstein) }
+#chart .head { stroke: var(--bone); stroke-width: 1 }
+#chart text.newton, #chart text.einstein { stroke: none; font-size: 15px }
+#chart text.newton { fill: var(--newton) }
+#chart text.einstein { fill: var(--einstein) }
+#chart .doubt { fill: #211a3c }
+
+input[type=range] { -webkit-appearance: none; appearance: none; background: none; width: 100%; height: 26px; margin: 0; cursor: pointer }
+input[type=range]::-webkit-slider-runnable-track { height: 1px; background: var(--dust) }
+input[type=range]::-moz-range-track { height: 1px; background: var(--dust) }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -7px; border-radius: 50%; background: var(--bone); border: 0 }
+input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: var(--bone); border: 0 }
+/* The scrubber covers the whole chart. Its handle is the playhead drawn in the chart. */
+#scrub { position: absolute; inset: 0; height: 100%; cursor: ew-resize }
+#scrub::-webkit-slider-runnable-track { height: 100%; background: none }
+#scrub::-moz-range-track { height: 100%; background: none }
+#scrub::-webkit-slider-thumb { width: 1px; height: 100%; margin: 0; border-radius: 0; background: none }
+#scrub::-moz-range-thumb { width: 1px; height: 100%; border-radius: 0; background: none }
+
+#problem { position: fixed; inset: auto 0 40%; margin: auto; width: min(90%, 30em); padding: 18px 22px; background: #2b1d14; color: #ffe2bd; z-index: 2 }
+
+@media (max-width: 1240px) and (max-height: 720px) { .law { display: none } }
+@media (max-width: 859px) {
+  main { grid-template: auto 1fr auto / 1fr }
+  .controls { grid-area: 3 / 1; max-width: none; justify-self: stretch; background: linear-gradient(transparent, var(--night) 24px); padding-top: 20px }
+  .controls label { margin-top: 8px }
+  .law { display: none }
+  #when { font-size: 34px }
+  #claim { font-size: 20px; margin-top: 8px }
+  #note { display: none }
+  #bodies button { padding: 6px 0 }
+  header { gap: 22px }
+  nav { gap: 18px }
+  #scale-name { display: none }
+  #flat { margin-top: 4px }
+}

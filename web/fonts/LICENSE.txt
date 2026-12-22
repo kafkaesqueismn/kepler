@@ -1,0 +1,3 @@
+Cormorant Garamond: Copyright 2015 the Cormorant Project Authors (github.com/CatharsisFonts/Cormorant)
+EB Garamond: Copyright 2017 The EB Garamond Project Authors (github.com/octaviopardo/EBGaramond12)
+Both are licensed under the SIL Open Font License 1.1, https://openfontlicense.org. These files are subsets.
