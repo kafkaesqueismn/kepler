@@ -11,6 +11,7 @@ use std::time::Instant;
 mod mars;
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
+type Command = (&'static str, fn() -> Result);
 
 const HELP: &str = "kepler: orbital mechanics from first principles
 
@@ -27,7 +28,7 @@ Each command prints a summary and writes its data to out/*.csv.";
 fn main() -> Result {
     let command = std::env::args().nth(1).unwrap_or_default();
     let all = command == "all";
-    let commands: [(&str, fn() -> Result); 6] = [
+    let commands: [Command; 6] = [
         ("integrators", integrators),
         ("solar", solar_system),
         ("mercury", mercury),
@@ -135,15 +136,16 @@ fn solar_system() -> Result {
     }
     println!("distance from JPL's position after 30 years ({STEPS} RK4 steps a year)");
     println!("{:>9} {:>12} {:>12}", "", "Newton", "Einstein");
-    for i in 1..BODIES.len() {
-        println!("{:>9} {:>9.0} km {:>9.0} km", BODIES[i].0, runs[0].1[29][i], runs[1].1[29][i]);
+    let finals = runs[0].1[29].iter().zip(&runs[1].1[29]);
+    for ((name, _), (newton, einstein)) in BODIES.iter().zip(finals).skip(1) {
+        println!("{name:>9} {newton:>9.0} km {einstein:>9.0} km");
     }
     Ok(out.flush()?)
 }
 
 fn mercury() -> Result {
     let (newton, einstein) =
-        (solar::mercury_precession(false, 100.0, 0.05), solar::mercury_precession(true, 100.0, 0.05));
+        (solar::mercury_precession(false, 100.0, 0.025), solar::mercury_precession(true, 100.0, 0.025));
     let s = solar::reference(0).ok_or("missing J2000 data")?;
     let (r, v) = (s.pos[1] - s.pos[0], s.vel[1] - s.vel[0]);
     let mu = s.mu[0] + s.mu[1];
@@ -154,8 +156,8 @@ fn mercury() -> Result {
     let theory = 6.0 * PI * mu / (c * c * a * one_minus_e_sq);
     let theory = theory.to_degrees() * 3600.0 * 36_525.0 / period_days;
     println!("perihelion shift, arcseconds per century, Sun and Mercury only");
-    println!("  simulated, Newton    {newton:8.3}\n  simulated, Einstein  {einstein:8.3}");
-    println!("  6 pi mu / c^2 a(1-e^2) {theory:6.3}");
+    println!("  simulated, Newton    {newton:7.3}\n  simulated, Einstein  {einstein:7.3}");
+    println!("  6 pi mu/(c^2 a(1-e^2)) {theory:6.3}");
     Ok(())
 }
 
@@ -171,42 +173,39 @@ fn chaos_study() -> Result {
     }
     out.flush()?;
 
-    // Burrau's problem has very close passes, so the fixed step is tiny.
-    const DT: f64 = 2e-5;
-    let mut out = csv("burrau", "t,body,x,y")?;
+    let mut paths = csv("burrau", "t,body,x,y")?;
+    let mut growth = csv("divergence", "t,log10_growth")?;
     let mut s = chaos::pythagorean();
     let e0 = s.energy();
-    let mut stepper = Stepper::new(Method::Yoshida4, Direct::default());
-    for n in 0..(70.0 / DT) as u64 {
-        if n % 1_000 == 0 {
-            for (i, r) in s.pos.iter().enumerate() {
-                writeln!(out, "{},{i},{},{}", n as f64 * DT, r.x, r.y)?;
+    let mut t = Tangent { pos: vec![Vec3::ZERO; 3], vel: vec![Vec3::ZERO; 3] };
+    t.pos[0].x = 1.0;
+    let (mut next, mut failed) = (0.0, None);
+    // eta = 0.00125 balances truncation error (falls with eta) against rounding (grows).
+    let total = chaos::run_adaptive(&mut s, &mut t, 70.0, 0.00125, |now, s, log_growth| {
+        if now >= next {
+            next += 0.02;
+            let mut write = || -> std::io::Result<()> {
+                for (i, r) in s.pos.iter().enumerate() {
+                    writeln!(paths, "{now},{i},{},{}", r.x, r.y)?;
+                }
+                writeln!(growth, "{now},{log_growth}")
+            };
+            if let Err(e) = write() {
+                failed.get_or_insert(e);
             }
         }
-        stepper.step(&mut s, DT);
+    });
+    if let Some(e) = failed {
+        return Err(e.into());
     }
-    out.flush()?;
+    paths.flush()?;
+    growth.flush()?;
     println!("Burrau's 3-4-5 problem to t = 70: energy error {:.1e}", ((s.energy() - e0) / e0).abs());
     for (m, r) in [3, 4, 5].iter().zip(&s.pos) {
         println!("  mass {m} ends {:.1} from the centre", r.norm());
     }
-
-    let mut out = csv("divergence", "t,separation")?;
-    let mut s = chaos::pythagorean();
-    let mut t = Tangent { pos: vec![Vec3::ZERO; 3], vel: vec![Vec3::ZERO; 3] };
-    t.pos[0].x = 1.0;
-    let mut log_size = 0.0;
-    for n in 1..=(60.0 / DT) as u64 {
-        chaos::step_with_tangent(&mut s, &mut t, DT);
-        let size = t.norm();
-        t.scale(1.0 / size);
-        log_size += size.ln();
-        if n % 1_000 == 0 {
-            writeln!(out, "{},{}", n as f64 * DT, log_size / std::f64::consts::LN_10)?;
-        }
-    }
-    out.flush()?;
-    println!("  an initial error grows by 10^{:.1} by t = 60", log_size / std::f64::consts::LN_10);
+    println!("  an initial error grows about 10^{total:.0} times, so rounding error makes these final");
+    println!("  positions unreliable. The path is good to about 1e-5 at t = 40 and 1e-2 at t = 50.");
 
     let mut out = csv("l4", "mass_ratio,measured,exact")?;
     println!("growth rate at L4 (stable below mass ratio 0.0385)");

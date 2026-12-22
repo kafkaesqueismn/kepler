@@ -38,7 +38,7 @@ impl Method {
 }
 
 /// Advances one system. Keeps the last acceleration so Verlet needs one force evaluation per step,
-/// so call `reset` after changing the system's positions or masses by hand.
+/// so call `reset` after changing the gravity settings, or the system's positions or masses, by hand.
 pub struct Stepper<G> {
     pub method: Method,
     pub gravity: G,
@@ -78,11 +78,7 @@ impl<G: Gravity> Stepper<G> {
             }
             Method::Verlet => self.verlet(s, dt),
             Method::Yoshida4 => {
-                // w1 and w0 solve 2*w1 + w0 = 1 and 2*w1^3 + w0^3 = 0, cancelling the dt^3 error.
-                let cbrt2 = 2f64.cbrt();
-                let w1 = 1.0 / (2.0 - cbrt2);
-                let w0 = -cbrt2 * w1;
-                for w in [w1, w0, w1] {
+                for w in yoshida_weights() {
                     self.verlet(s, w * dt);
                 }
             }
@@ -143,6 +139,14 @@ impl<G: Gravity> Stepper<G> {
         self.acc = acc;
         self.fresh = false;
     }
+}
+
+/// Sizes of the three Verlet steps that make one fourth-order step. They solve
+/// 2 w1 + w0 = 1 and 2 w1^3 + w0^3 = 0, which cancels the dt^3 error.
+pub fn yoshida_weights() -> [f64; 3] {
+    let cbrt2 = 2f64.cbrt();
+    let w1 = 1.0 / (2.0 - cbrt2);
+    [w1, -cbrt2 * w1, w1]
 }
 
 fn drift(s: &mut System, dt: f64) {

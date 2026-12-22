@@ -8,6 +8,7 @@
 //!
 //! and its long-run exponential growth rate is the largest Lyapunov exponent.
 
+use crate::integrator::yoshida_weights;
 use crate::{System, Vec3};
 
 /// A displacement of the whole state.
@@ -36,6 +37,43 @@ pub fn step_with_tangent(s: &mut System, t: &mut Tangent, dt: f64) {
         t.pos[i] += t.vel[i] * dt;
     }
     kick(s, t, 0.5 * dt);
+}
+
+/// Runs to `time` with fourth-order steps that shrink as bodies approach each other, and returns
+/// log10 of how much the displacement `t` grew. `t` is rescaled to length 1 on the way.
+///
+/// Each step is `eta` times the shortest free-fall time sqrt(r^3 / mu) over all pairs. Changing the
+/// step gives up the symplectic energy guarantee, but a fixed step cannot survive a near-collision.
+/// `watch` sees the time and state after every step.
+pub fn run_adaptive(
+    s: &mut System,
+    t: &mut Tangent,
+    time: f64,
+    eta: f64,
+    mut watch: impl FnMut(f64, &System, f64),
+) -> f64 {
+    let start = t.norm();
+    t.scale(1.0 / start);
+    let (mut now, mut log_growth) = (0.0, 0.0);
+    while now < time {
+        let mut shortest = f64::INFINITY;
+        for i in 0..s.len() {
+            for j in i + 1..s.len() {
+                let r = (s.pos[j] - s.pos[i]).norm();
+                shortest = shortest.min((r.powi(3) / (s.mu[i] + s.mu[j])).sqrt());
+            }
+        }
+        let dt = (eta * shortest).min(time - now);
+        for w in yoshida_weights() {
+            step_with_tangent(s, t, w * dt);
+        }
+        now = if dt < time - now { now + dt } else { time };
+        let size = t.norm();
+        t.scale(1.0 / size);
+        log_growth += size.log10();
+        watch(now, s, log_growth);
+    }
+    log_growth
 }
 
 fn kick(s: &mut System, t: &mut Tangent, dt: f64) {
@@ -187,6 +225,33 @@ mod tests {
             stepper.step(&mut s, FIGURE_EIGHT_PERIOD / 10_000.0);
         }
         assert!((0..3).all(|i| (s.pos[i] - start.pos[i]).norm() < 1e-6));
+    }
+
+    #[test]
+    fn burrau_matches_the_published_outcome() {
+        // Szebehely and Peters (1967): closest pass near t = 15.83, then 3 escapes from a 4-5 pair.
+        let run = |eta, time| {
+            let mut s = pythagorean();
+            let e0 = s.energy();
+            let mut t =
+                Tangent { pos: vec![Vec3::new(1.0, 0.0, 0.0); 3], vel: vec![Vec3::ZERO; 3] };
+            let mut closest = (f64::INFINITY, 0.0);
+            run_adaptive(&mut s, &mut t, time, eta, |now, s, _| {
+                let gap = (s.pos[2] - s.pos[1]).norm();
+                if gap < closest.0 {
+                    closest = (gap, now);
+                }
+            });
+            assert!(((s.energy() - e0) / e0).abs() < 1e-6);
+            (s, closest)
+        };
+        let (end, (gap, when)) = run(0.0025, 70.0);
+        assert!((gap - 4.138e-4).abs() < 1e-6 && (when - 15.830).abs() < 1e-3, "{gap} {when}");
+        let apart = |i: usize, j: usize| (end.pos[i] - end.pos[j]).norm();
+        assert!(apart(1, 2) < 2.0 && apart(0, 1) > 10.0 && apart(0, 2) > 10.0);
+        // Positions converge to t = 40. By t = 70 amplified rounding error has taken over.
+        let (a, b) = (run(0.0025, 40.0).0, run(0.00125, 40.0).0);
+        assert!((a.pos[0] - b.pos[0]).norm() < 1e-3);
     }
 
     #[test]

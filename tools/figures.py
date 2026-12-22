@@ -99,7 +99,7 @@ def orbits(name, title, **limits):
 
 
 def divergence():
-    x, y = pick(rows("divergence"), "t", "separation")
+    x, y = pick(rows("divergence"), "t", "log10_growth")
     fig, ax = plt.subplots()
     ax.plot(x, y, color=BLUE)
     ax.set(title="Burrau's problem: growth of a tiny initial error",

@@ -49,12 +49,34 @@ impl System {
         (0..self.len()).fold(Vec3::ZERO, |l, i| l + self.pos[i].cross(self.vel[i]) * self.mu[i])
     }
 
-    /// Moves to the frame where the centre of mass sits still at the origin.
+    /// Moves to the frame where the centre of mass sits still at the origin. A system with no mass
+    /// has no centre of mass and is left alone.
     pub fn recentre(&mut self) {
         let total: f64 = self.mu.iter().sum();
+        if total == 0.0 {
+            return;
+        }
         let centre = self.mu.iter().zip(&self.pos).fold(Vec3::ZERO, |c, (&m, &r)| c + r * m) / total;
         let drift = self.momentum() / total;
         self.pos.iter_mut().for_each(|r| *r -= centre);
         self.vel.iter_mut().for_each(|v| *v -= drift);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recentre_stops_the_centre_of_mass_and_ignores_massless_systems() {
+        let x = Vec3::new(1.0, 0.0, 0.0);
+        let mut s = System::default();
+        s.push(0.0, x, x);
+        s.recentre();
+        assert_eq!((s.pos[0], s.vel[0]), (x, x));
+        s.push(3.0, x * 4.0, -x);
+        s.push(1.0, Vec3::ZERO, x);
+        s.recentre();
+        assert_eq!((s.pos[1], s.momentum()), (x, Vec3::ZERO));
     }
 }
