@@ -10,7 +10,8 @@ use std::io::Write;
 const STEPS_PER_DAY: usize = 10;
 /// 2026-01-01 12:00, in days after J2000.
 const FIRST_DAY: usize = 9_497;
-const DAYS: usize = 365 * 4;
+/// Through 2029-12-31. 2028 is a leap year.
+const DAYS: usize = 1_461;
 
 #[derive(Clone, Copy)]
 struct Planet {
@@ -57,7 +58,7 @@ pub fn plan() -> Result {
     out.flush()?;
 
     let (total, depart, flight, leave, arrive) = best.ok_or("no transfer found")?;
-    println!("cheapest transfer in 2026-2029 by total excess speed");
+    println!("cheapest sampled transfer in 2026-2029 by total excess speed (3-day grid)");
     println!("  leave Earth   {}", date(depart));
     println!("  reach Mars    {}  ({flight} days)", date(depart + flight));
     println!("  excess speed  {leave:.2} km/s leaving, {arrive:.2} km/s arriving, {total:.2} total");

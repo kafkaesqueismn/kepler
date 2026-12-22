@@ -38,10 +38,10 @@ impl Method {
 }
 
 /// Advances one system. Keeps the last acceleration so Verlet needs one force evaluation per step,
-/// so call `reset` after changing the gravity settings, or the system's positions or masses, by hand.
+/// so call `reset` after changing the system's positions or masses by hand.
 pub struct Stepper<G> {
-    pub method: Method,
-    pub gravity: G,
+    method: Method,
+    gravity: G,
     /// Force evaluations so far: the honest unit of cost when comparing methods.
     pub evaluations: u64,
     acc: Vec<Vec3>,
@@ -182,14 +182,23 @@ mod tests {
 
     #[test]
     fn every_method_converges_at_its_theoretical_order() {
+        // Compare with the exact orbit at an arbitrary time. After a whole period the leading
+        // error of symplectic Euler cancels and it would look second order.
         let start = binary(0.3);
+        let time = 4.0;
+        let (r0, v0) = (start.pos[1] - start.pos[0], start.vel[1] - start.vel[0]);
+        let (r, v) = crate::orbit::propagate(1.0, r0, v0, time).unwrap();
         for method in Method::ALL {
-            let error = |n| (run(method, &start, n, TAU).pos[1] - start.pos[1]).norm();
+            let error = |n| {
+                let s = run(method, &start, n, time);
+                (s.pos[1] - s.pos[0] - r).norm() + (s.vel[1] - s.vel[0] - v).norm()
+            };
             let n = if method.order() == 1 { 40_000 } else { 1_000 };
-            let observed = (error(n) / error(2 * n)).log2();
-            // Symplectic Euler's leading error can cancel over a full period, so allow better.
-            let p = method.order() as f64;
-            assert!(observed > p - 0.15, "{}: observed order {observed}", method.name());
+            for n in [n, 2 * n] {
+                let observed = (error(n) / error(2 * n)).log2();
+                let expected = method.order() as f64;
+                assert!((observed - expected).abs() < 0.1, "{}: order {observed}", method.name());
+            }
         }
     }
 
@@ -197,19 +206,33 @@ mod tests {
     fn verlet_runs_backwards_to_where_it_started() {
         let start = binary(0.5);
         let there = run(Method::Verlet, &start, 5_000, 20.0);
+        assert!((there.pos[1] - start.pos[1]).norm() > 0.1);
         let back = run(Method::Verlet, &there, 5_000, -20.0);
-        assert!((back.pos[1] - start.pos[1]).norm() < 1e-10);
+        for i in 0..2 {
+            assert!((back.pos[i] - start.pos[i]).norm() < 1e-10);
+            assert!((back.vel[i] - start.vel[i]).norm() < 1e-10);
+        }
     }
 
     #[test]
     fn symplectic_energy_error_stays_bounded_while_euler_drifts() {
         let start = binary(0.3);
-        let error = |m, orbits: usize| {
-            let end = run(m, &start, 500 * orbits, TAU * orbits as f64);
-            ((end.energy() - start.energy()) / start.energy()).abs()
+        let e0 = start.energy();
+        // Worst error at any step in each block of 20 orbits.
+        let peaks = |method, blocks: usize| -> Vec<f64> {
+            let mut s = start.clone();
+            let mut stepper = Stepper::new(method, Direct::default());
+            let mut block = || {
+                (0..10_000).fold(0.0, |worst: f64, _| {
+                    stepper.step(&mut s, TAU / 500.0);
+                    worst.max(((s.energy() - e0) / e0).abs())
+                })
+            };
+            (0..blocks).map(|_| block()).collect()
         };
-        assert!(error(Method::Verlet, 200) < 1e-4);
-        assert!(error(Method::Euler, 20) > 0.05);
+        let verlet = peaks(Method::Verlet, 10);
+        assert!(verlet[0] > 0.0 && verlet.iter().all(|p| *p < 1.01 * verlet[0]), "{verlet:?}");
+        assert!(peaks(Method::Euler, 1)[0] > 0.05);
     }
 
     #[test]

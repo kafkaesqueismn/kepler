@@ -56,17 +56,21 @@ pub fn errors(ours: &System, jpl: &System) -> Vec<f64> {
         .collect()
 }
 
-/// Integrates from J2000 with RK4 and returns the errors after each whole year.
-pub fn validate(relativistic: bool, years: usize, steps_per_year: usize) -> Vec<Vec<f64>> {
-    fn go<G: Gravity>(gravity: G, years: usize, steps: usize) -> Vec<Vec<f64>> {
+/// RK4 steps a year at which every 30-year position has settled to within about 100 m, except the
+/// Moon's (a few hundred metres). Fewer steps are not enough: at 4,000 Mercury is 30 km off.
+pub const STEPS_PER_YEAR: usize = 16_000;
+
+/// Integrates from J2000 with RK4 and returns the system after each whole year.
+pub fn simulate(relativistic: bool, years: usize, steps_per_year: usize) -> Vec<System> {
+    fn go<G: Gravity>(gravity: G, years: usize, steps: usize) -> Vec<System> {
         let mut system = reference(0).expect("bundled data covers J2000");
         let mut stepper = Stepper::new(Method::Rk4, gravity);
-        (1..=years)
-            .map(|year| {
+        (0..years)
+            .map(|_| {
                 for _ in 0..steps {
                     stepper.step(&mut system, YEAR_DAYS * DAY / steps as f64);
                 }
-                errors(&system, &reference(year).expect("bundled data covers 30 years"))
+                system.clone()
             })
             .collect()
     }
@@ -148,9 +152,9 @@ mod tests {
 
     #[test]
     fn one_year_lands_close_to_jpl() {
-        let err = validate(true, 1, 2_000).pop().unwrap();
+        let err = errors(&simulate(true, 1, 4_000)[0], &reference(1).unwrap());
         for i in 1..BODIES.len() {
-            assert!(err[i] < 100.0, "{} is {} km out", BODIES[i].0, err[i]);
+            assert!(err[i] < 25.0, "{} is {} km out", BODIES[i].0, err[i]);
         }
     }
 }

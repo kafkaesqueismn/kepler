@@ -101,20 +101,20 @@ fn integrators() -> Result {
     }
     out.flush()?;
 
-    let mut out = csv("energy", "method,orbit,relative_energy_error")?;
-    println!("energy error after 1000 orbits, 300 steps per orbit");
+    let mut out = csv("energy", "method,period,relative_energy_error")?;
+    println!("worst energy error in the 1000th orbital period, 300 steps per period");
     for method in Method::ALL {
         let mut s = start.clone();
         let mut stepper = Stepper::new(method, Direct::default());
         let mut err = 0.0;
-        for orbit in 1..=1000 {
-            // The worst error within the orbit, since symplectic errors oscillate back to zero.
+        for period in 1..=1000 {
+            // The worst error within the period, since symplectic errors oscillate back to zero.
             err = 0f64;
             for _ in 0..300 {
                 stepper.step(&mut s, TAU / 300.0);
                 err = err.max(((s.energy() - e0) / e0).abs());
             }
-            writeln!(out, "{},{orbit},{err:e}", method.name())?;
+            writeln!(out, "{},{period},{err:e}", method.name())?;
         }
         println!("{:>17}  {err:.1e}", method.name());
     }
@@ -122,23 +122,30 @@ fn integrators() -> Result {
 }
 
 fn solar_system() -> Result {
-    const STEPS: usize = 4_000;
     let mut out = csv("solar", "model,year,body,error_km")?;
-    let runs = [("newton", false), ("einstein", true)].map(|(name, relativistic)| {
-        (name, solar::validate(relativistic, 30, STEPS))
-    });
-    for (name, errors) in &runs {
-        for (year, row) in errors.iter().enumerate() {
-            for (body, err) in BODIES.iter().zip(row).skip(1) {
-                writeln!(out, "{name},{},{},{err}", year + 1, body.0)?;
+    let mut finals = Vec::new();
+    for (name, relativistic) in [("newton", false), ("einstein", true)] {
+        let years = solar::simulate(relativistic, 30, solar::STEPS_PER_YEAR);
+        for (year, system) in (1..).zip(&years) {
+            let jpl = solar::reference(year).ok_or("reference data stops early")?;
+            let errors = solar::errors(system, &jpl);
+            for (body, err) in BODIES.iter().zip(&errors).skip(1) {
+                writeln!(out, "{name},{year},{},{err}", body.0)?;
+            }
+            if year == 30 {
+                finals.push(errors);
             }
         }
+        if relativistic {
+            // Did we use enough steps? Halve them and see how far the final positions move.
+            let coarse = solar::simulate(true, 30, solar::STEPS_PER_YEAR / 2);
+            finals.push(solar::errors(&coarse[29], &years[29]));
+        }
     }
-    println!("distance from JPL's position after 30 years ({STEPS} RK4 steps a year)");
-    println!("{:>9} {:>12} {:>12}", "", "Newton", "Einstein");
-    let finals = runs[0].1[29].iter().zip(&runs[1].1[29]);
-    for ((name, _), (newton, einstein)) in BODIES.iter().zip(finals).skip(1) {
-        println!("{name:>9} {newton:>9.0} km {einstein:>9.0} km");
+    println!("km from JPL's position after 30 years ({} RK4 steps a year)", solar::STEPS_PER_YEAR);
+    println!("{:>9} {:>10} {:>10} {:>22}", "", "Newton", "Einstein", "moved by half steps");
+    for (i, (name, _)) in BODIES.iter().enumerate().skip(1) {
+        println!("{name:>9} {:>10.1} {:>10.1} {:>22.2}", finals[0][i], finals[1][i], finals[2][i]);
     }
     Ok(out.flush()?)
 }
@@ -180,19 +187,23 @@ fn chaos_study() -> Result {
     let mut t = Tangent { pos: vec![Vec3::ZERO; 3], vel: vec![Vec3::ZERO; 3] };
     t.pos[0].x = 1.0;
     let (mut next, mut failed) = (0.0, None);
+    let (mut low, mut high) = (f64::INFINITY, f64::NEG_INFINITY);
     // eta = 0.00125 balances truncation error (falls with eta) against rounding (grows).
     let total = chaos::run_adaptive(&mut s, &mut t, 70.0, 0.00125, |now, s, log_growth| {
+        // Growth spikes at close passes are briefer than the sampling interval, so keep its range.
+        (low, high) = (low.min(log_growth), high.max(log_growth));
         if now >= next {
             next += 0.02;
             let mut write = || -> std::io::Result<()> {
                 for (i, r) in s.pos.iter().enumerate() {
                     writeln!(paths, "{now},{i},{},{}", r.x, r.y)?;
                 }
-                writeln!(growth, "{now},{log_growth}")
+                writeln!(growth, "{now},{low}\n{now},{high}")
             };
             if let Err(e) = write() {
                 failed.get_or_insert(e);
             }
+            (low, high) = (f64::INFINITY, f64::NEG_INFINITY);
         }
     });
     if let Some(e) = failed {

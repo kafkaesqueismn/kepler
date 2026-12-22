@@ -63,10 +63,10 @@ def energy():
     data = rows("energy")
     fig, ax = plt.subplots()
     for method, colour in METHODS.items():
-        x, y = pick(data, "orbit", "relative_energy_error", method=method)
+        x, y = pick(data, "period", "relative_energy_error", method=method)
         ax.loglog(x, y, color=colour, label=method)
-    ax.set(title="Worst energy error in each orbit (300 steps per orbit)",
-           xlabel="orbit", ylabel="relative energy error")
+    ax.set(title="Worst energy error in each period (300 steps per period)",
+           xlabel="elapsed time (initial orbital periods)", ylabel="relative energy error")
     ax.legend(loc="center left", bbox_to_anchor=(1, 0.5))
     save(fig, "energy")
 
@@ -102,7 +102,7 @@ def orbits(name, title, **limits):
 def divergence():
     x, y = pick(rows("divergence"), "t", "log10_growth")
     fig, ax = plt.subplots()
-    ax.plot(x, y, color=BLUE)
+    ax.plot(x, y, color=BLUE, linewidth=1)
     ax.set(title="Burrau's problem: growth of a tiny initial error",
            xlabel="time", ylabel="growth factor (power of ten)")
     save(fig, "divergence")
@@ -166,7 +166,7 @@ if __name__ == "__main__":
     energy()
     solar()
     orbits("figure_eight", "The figure eight: each body's first third of a period")
-    orbits("burrau", "Burrau's problem to t = 70 (dots mark the start)", xlim=(-6, 6), ylim=(-6, 6))
+    orbits("burrau", "Burrau's problem, central region (dots mark the start)", xlim=(-6, 6), ylim=(-6, 6))
     divergence()
     l4()
     cluster()

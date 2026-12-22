@@ -44,6 +44,7 @@ pub fn step_with_tangent(s: &mut System, t: &mut Tangent, dt: f64) {
 ///
 /// Each step is `eta` times the shortest free-fall time sqrt(r^3 / mu) over all pairs. Changing the
 /// step gives up the symplectic energy guarantee, but a fixed step cannot survive a near-collision.
+/// Panics if `eta` or `t` is unusable, or if bodies collide, where the equations break down.
 /// `watch` sees the time and state after every step.
 pub fn run_adaptive(
     s: &mut System,
@@ -52,7 +53,9 @@ pub fn run_adaptive(
     eta: f64,
     mut watch: impl FnMut(f64, &System, f64),
 ) -> f64 {
+    assert!(eta.is_finite() && eta > 0.0, "eta must be positive");
     let start = t.norm();
+    assert!(start.is_finite() && start > 0.0, "the displacement must be finite and nonzero");
     t.scale(1.0 / start);
     let (mut now, mut log_growth) = (0.0, 0.0);
     while now < time {
@@ -64,6 +67,7 @@ pub fn run_adaptive(
             }
         }
         let dt = (eta * shortest).min(time - now);
+        assert!(now + dt > now, "step vanished at t = {now}: bodies collided");
         for w in yoshida_weights() {
             step_with_tangent(s, t, w * dt);
         }
@@ -104,8 +108,11 @@ pub fn lyapunov(start: &System, settle: f64, time: f64, dt: f64) -> f64 {
         pos: (0..n).map(|i| seed(i, 0.3)).collect(),
         vel: (0..n).map(|i| seed(i, 0.7)).collect(),
     };
+    let start = t.norm();
+    t.scale(1.0 / start);
     let steps = (time / dt).round() as usize;
     let settle_steps = (settle / dt).round() as usize;
+    assert!(dt > 0.0 && steps > settle_steps, "need dt > 0 and time > settle");
     let mut log_growth = 0.0;
     for step in 0..steps {
         step_with_tangent(&mut s, &mut t, dt);
@@ -221,10 +228,23 @@ mod tests {
         let start = figure_eight();
         let mut s = start.clone();
         let mut stepper = Stepper::new(Method::Yoshida4, Direct::default());
-        for _ in 0..10_000 {
-            stepper.step(&mut s, FIGURE_EIGHT_PERIOD / 10_000.0);
+        let mut advance = |s: &mut System| {
+            for _ in 0..4_000 {
+                stepper.step(s, FIGURE_EIGHT_PERIOD / 12_000.0);
+            }
+        };
+        // All three share one curve, so after a third of a period each stands in another's place.
+        advance(&mut s);
+        for i in 0..3 {
+            let near = |j: usize| (s.pos[i] - start.pos[j]).norm() < 1e-6;
+            assert!(!near(i) && (0..3).any(near));
         }
-        assert!((0..3).all(|i| (s.pos[i] - start.pos[i]).norm() < 1e-6));
+        advance(&mut s);
+        advance(&mut s);
+        for i in 0..3 {
+            assert!((s.pos[i] - start.pos[i]).norm() < 1e-6);
+            assert!((s.vel[i] - start.vel[i]).norm() < 1e-6);
+        }
     }
 
     #[test]
@@ -233,8 +253,8 @@ mod tests {
         let run = |eta, time| {
             let mut s = pythagorean();
             let e0 = s.energy();
-            let mut t =
-                Tangent { pos: vec![Vec3::new(1.0, 0.0, 0.0); 3], vel: vec![Vec3::ZERO; 3] };
+            let mut t = Tangent { pos: vec![Vec3::ZERO; 3], vel: vec![Vec3::ZERO; 3] };
+            t.pos[0].x = 1.0;
             let mut closest = (f64::INFINITY, 0.0);
             run_adaptive(&mut s, &mut t, time, eta, |now, s, _| {
                 let gap = (s.pos[2] - s.pos[1]).norm();
@@ -247,8 +267,12 @@ mod tests {
         };
         let (end, (gap, when)) = run(0.0025, 70.0);
         assert!((gap - 4.138e-4).abs() < 1e-6 && (when - 15.830).abs() < 1e-3, "{gap} {when}");
-        let apart = |i: usize, j: usize| (end.pos[i] - end.pos[j]).norm();
-        assert!(apart(1, 2) < 2.0 && apart(0, 1) > 10.0 && apart(0, 2) > 10.0);
+        // Two-body energies: 4 and 5 are bound, while 3 leaves their centre of mass for good.
+        let energy = |r: Vec3, v: Vec3, mu: f64| 0.5 * v.norm_sq() - mu / r.norm();
+        assert!(energy(end.pos[2] - end.pos[1], end.vel[2] - end.vel[1], 9.0) < 0.0);
+        let r = end.pos[0] - (end.pos[1] * 4.0 + end.pos[2] * 5.0) / 9.0;
+        let v = end.vel[0] - (end.vel[1] * 4.0 + end.vel[2] * 5.0) / 9.0;
+        assert!(energy(r, v, 12.0) > 0.0 && r.dot(v) > 0.0);
         // Positions converge to t = 40. By t = 70 amplified rounding error has taken over.
         let (a, b) = (run(0.0025, 40.0).0, run(0.00125, 40.0).0);
         assert!((a.pos[0] - b.pos[0]).norm() < 1e-3);
@@ -263,6 +287,8 @@ mod tests {
             let exact = l4_growth_rate(ratio);
             assert!((measured - exact).abs() < 0.02 * exact, "{ratio}: {measured} vs {exact}");
         }
+        // With no settling time, the arbitrary size of the starting displacement must not leak in.
+        assert!((lyapunov(&lagrange_l4(0.3), 0.0, 40.0, 1e-3) - l4_growth_rate(0.3)).abs() < 0.05);
         // Below Routh's ratio growth is at most polynomial, so the estimate tends to zero.
         assert_eq!(l4_growth_rate(0.01), 0.0);
         assert!(lyapunov(&lagrange_l4(0.01), 100.0, 1_000.0, 5e-3) < 0.01);
