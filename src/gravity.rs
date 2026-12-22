@@ -1,0 +1,33 @@
+use crate::Vec3;
+
+/// Anything that turns positions into gravitational accelerations.
+pub trait Gravity {
+    /// Overwrites `acc`. All three slices have the same length.
+    fn accelerations(&self, mu: &[f64], pos: &[Vec3], acc: &mut [Vec3]);
+}
+
+/// Newton's law summed over every pair: exact up to rounding, O(n^2).
+///
+/// `softening` is a length eps that replaces r^2 with r^2 + eps^2, which keeps close encounters
+/// finite in large clusters. Use 0 for real orbits.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Direct {
+    pub softening: f64,
+}
+
+impl Gravity for Direct {
+    fn accelerations(&self, mu: &[f64], pos: &[Vec3], acc: &mut [Vec3]) {
+        acc.fill(Vec3::ZERO);
+        let eps_sq = self.softening * self.softening;
+        for i in 0..pos.len() {
+            for j in i + 1..pos.len() {
+                let d = pos[j] - pos[i];
+                let r_sq = d.norm_sq() + eps_sq;
+                let inv_r3 = 1.0 / (r_sq * r_sq.sqrt());
+                // Newton's third law: one distance serves both bodies.
+                acc[i] += d * (mu[j] * inv_r3);
+                acc[j] -= d * (mu[i] * inv_r3);
+            }
+        }
+    }
+}
