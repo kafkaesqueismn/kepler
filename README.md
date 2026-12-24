@@ -56,3 +56,7 @@ the engine. There are no JavaScript dependencies.
 ## Credits
 
 Reference vectors: NASA JPL Horizons. GM values: JPL DE440. `tools/fetch_horizons.sh` rebuilds the data.
+
+## Licence
+
+The code is under the [MIT licence](LICENSE). The fonts in `web/fonts` keep their own licence.
