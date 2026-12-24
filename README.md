@@ -55,5 +55,4 @@ the engine. There are no JavaScript dependencies.
 
 ## Credits
 
-Code written by Claude (Anthropic) and GPT-6.3 Astra (OpenAI), each reviewing the other.
 Reference vectors: NASA JPL Horizons. GM values: JPL DE440. `tools/fetch_horizons.sh` rebuilds the data.
